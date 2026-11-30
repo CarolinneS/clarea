@@ -1,6 +1,6 @@
 /* Service worker do Clarea: guarda o app no aparelho para funcionar sem internet.
    Ao mudar qualquer arquivo do app, aumente o número da versão abaixo. */
-const VERSAO = 'clarea-1.0.21';
+const VERSAO = 'clarea-1.0.22';
 
 // Sem estes arquivos o app não abre offline. Se algum faltar, a instalação falha de propósito.
 const ESSENCIAIS = [
@@ -59,7 +59,9 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
-  if (req.mode === 'navigate') {
+  const caminho = new URL(req.url).pathname;
+  const ehApp = caminho.endsWith('/') || caminho.endsWith('/index.html');
+  if (req.mode === 'navigate' && ehApp) {
     // Páginas: tenta a internet para pegar a versão nova, mas sem esperar para sempre.
     // Sem internet, lenta demais ou com resposta de erro, usa a cópia guardada.
     // Só respostas de sucesso substituem a cópia guardada.
