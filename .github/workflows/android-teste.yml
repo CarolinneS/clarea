@@ -7,9 +7,15 @@ name: APK de teste (Android)
 # Também roda sozinho em pull requests que mexam nestes arquivos, para validar o próprio fluxo.
 on:
   workflow_dispatch:
+    inputs:
+      pagina_teste_voz:
+        description: 'Abrir direto a página de teste de voz (spike B10), em vez do app'
+        type: boolean
+        default: false
   pull_request:
     paths:
       - '.github/workflows/android-teste.yml'
+      - 'teste-voz.html'
       - 'capacitor.config.json'
       - 'scripts/preparar-www.mjs'
 
@@ -35,12 +41,17 @@ jobs:
       # O Capacitor (e o plugin App, do botão Voltar) é instalado só aqui, dentro do fluxo (não vai para o repositório).
       # Sem --no-save de propósito: o 'cap sync' só reconhece plugins listados no package.json.
       - name: Instalar o Capacitor 8 (só neste fluxo)
-        run: npm install --no-audit --no-fund @capacitor/core@^8 @capacitor/cli@^8 @capacitor/android@^8 @capacitor/app@^8 @capacitor/filesystem@^8 @capacitor/share@^8
+        run: npm install --no-audit --no-fund @capacitor/core@^8 @capacitor/cli@^8 @capacitor/android@^8 @capacitor/app@^8 @capacitor/filesystem@^8 @capacitor/share@^8 @capgo/capacitor-speech-recognition@^8
 
       - name: Copiar os arquivos do app para www/
         env:
           APK_BUILD: ${{ github.run_number }}
         run: node scripts/preparar-www.mjs
+
+      # Spike B10: com a opção marcada, o APK abre direto a página de teste de voz (o app não é alterado).
+      - name: Usar a página de teste de voz como tela inicial (opcional)
+        if: ${{ inputs.pagina_teste_voz }}
+        run: cp teste-voz.html www/index.html
 
       - name: Criar o projeto Android (não fica no repositório)
         run: npx cap add android
@@ -48,13 +59,21 @@ jobs:
       - name: Sincronizar
         run: npx cap sync android
 
-      - name: Conferir que os plugins (Voltar, arquivos e compartilhar) entraram no app
+      - name: Conferir que os plugins (Voltar, arquivos, compartilhar e voz) entraram no app
         run: |
           cat android/app/src/main/assets/capacitor.plugins.json
-          for p in "plugins.app.AppPlugin" "plugins.filesystem.FilesystemPlugin" "plugins.share.SharePlugin"; do grep -q "$p" android/app/src/main/assets/capacitor.plugins.json || { echo "FALTA o plugin $p"; exit 1; }; done
+          for p in "plugins.app.AppPlugin" "plugins.filesystem.FilesystemPlugin" "plugins.share.SharePlugin" "SpeechRecognition"; do grep -q "$p" android/app/src/main/assets/capacitor.plugins.json || { echo "FALTA o plugin $p"; exit 1; }; done
 
       - name: Aceitar as licenças do Android SDK
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      # O plugin de voz pede que o app declare o microfone e a visibilidade do serviço de reconhecimento.
+      - name: Declarar microfone e serviço de reconhecimento no manifesto
+        run: |
+          f=android/app/src/main/AndroidManifest.xml
+          sed -i 's#</manifest>#    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <queries><intent><action android:name="android.speech.RecognitionService" /></intent></queries>\n</manifest>#' "$f"
+          grep -q "RECORD_AUDIO" "$f" && grep -q "RecognitionService" "$f" || { echo "FALTA microfone/serviço no manifesto"; exit 1; }
+          cat "$f"
 
       - name: Gerar o APK de depuração
         working-directory: android

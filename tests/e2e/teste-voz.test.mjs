@@ -70,3 +70,36 @@ test('visitar a página de teste não estraga o app offline', async () => {
   await pagina.waitForSelector('#nav:not([hidden])', { timeout: 5000 });
   await contexto.close();
 });
+
+test('dentro do app, usa o motor nativo (plugin simulado) e registra o texto', async () => {
+  const { contexto, pagina } = await novaPagina(amb, estadoBase());
+  await pagina.addInitScript(() => {
+    const ouvintes = {};
+    const plugin = {
+      available: async () => ({ available: true }),
+      getSupportedLanguages: async () => ({ languages: [] }),
+      requestPermissions: async () => ({ speechRecognition: 'granted' }),
+      addListener: async (nome, fn) => { ouvintes[nome] = fn; return { remove: () => { delete ouvintes[nome]; } }; },
+      start: async (op) => {
+        window.__opcoes = op;
+        setTimeout(() => {
+          ouvintes.listeningState && ouvintes.listeningState({ status: 'started' });
+          ouvintes.partialResults && ouvintes.partialResults({ matches: ['cobrar o fornecedor'] });
+          ouvintes.listeningState && ouvintes.listeningState({ status: 'stopped' });
+        }, 20);
+      },
+      stop: async () => {},
+    };
+    window.Capacitor = { getPlatform: () => 'android', isNativePlatform: () => true, Plugins: { SpeechRecognition: plugin } };
+  });
+  await pagina.goto(urlTeste());
+  await pagina.waitForSelector('html[data-pronto="1"]');
+  assert.match(await pagina.textContent('#aviso'), /Motor nativo do app disponível/);
+  await pagina.locator('.cartao button.principal').first().click();
+  await pagina.waitForFunction(() => document.querySelector('#relatorio').value.includes('cobrar o fornecedor'));
+  const rel = await pagina.inputValue('#relatorio');
+  assert.match(rel, /\[nativo\]/);
+  assert.match(rel, /Motor nativo \(app\): disponível/);
+  assert.equal(await pagina.evaluate(() => window.__opcoes.language), 'pt-BR');
+  await contexto.close();
+});
