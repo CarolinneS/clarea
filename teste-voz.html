@@ -87,6 +87,19 @@
     'aborted': 'A escuta foi interrompida.'
   };
   var Reconhecedor = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  // Motor nativo: só existe dentro do app (Capacitor) com o plugin de voz instalado.
+  function pluginNativo() {
+    try {
+      var Cap = window.Capacitor;
+      var nativo = !!(Cap && ((Cap.getPlatform && Cap.getPlatform() !== 'web') || (Cap.isNativePlatform && Cap.isNativePlatform())));
+      if (!nativo) return null;
+      if (Cap.Plugins && Cap.Plugins.SpeechRecognition) return Cap.Plugins.SpeechRecognition;
+      return Cap.registerPlugin ? Cap.registerPlugin('SpeechRecognition') : null;
+    } catch (x) { return null; }
+  }
+  var Nativo = pluginNativo();
+  var nativoOk = false;   // preenchido por verificarNativo()
+  var nativoInfo = 'não verificado';
   var estado = FRASES.map(function () { return { nota: null, ouvido: '', ms: null, confianca: null, erro: '' }; });
   var teclado = { nota: null };
   var ativo = null;
@@ -100,6 +113,13 @@
   }
 
   function mostrarAviso() {
+    if (Nativo) {
+      aviso.className = nativoOk ? 'sim' : 'nao';
+      aviso.textContent = nativoOk
+        ? 'Motor nativo do app disponível (' + nativoInfo + '). Teste as frases abaixo.'
+        : 'Estou dentro do app, mas o motor nativo não está disponível (' + nativoInfo + ').';
+      return;
+    }
     if (Reconhecedor) {
       aviso.className = 'sim';
       aviso.textContent = 'Este navegador oferece reconhecimento de voz. Teste as frases abaixo para saber se funciona de verdade em português.';
@@ -135,7 +155,7 @@
       falar.type = 'button';
       falar.className = 'principal';
       falar.textContent = 'Falar';
-      falar.disabled = !Reconhecedor;
+      falar.disabled = !(Reconhecedor || Nativo);
       var certo = document.createElement('button');
       certo.type = 'button'; certo.className = 'certo'; certo.textContent = 'Acertou'; certo.setAttribute('aria-pressed', 'false');
       var errado = document.createElement('button');
@@ -157,7 +177,48 @@
     cartoes[i].medida.textContent = partes.join(' · ');
   }
 
+  function escutarNativo(i) {
+    var e = estado[i];
+    var inicio = Date.now(), recebeu = false, terminou = false, escuta = [];
+    e.erro = ''; e.ouvido = ''; e.ms = null; e.confianca = null; e.motor = 'nativo';
+    cartoes[i].ouvido.textContent = 'Ouvindo… fale agora';
+    cartoes[i].medida.textContent = '';
+    cartoes[i].falar.disabled = true;
+    function fim(msg) {
+      if (terminou) return;
+      terminou = true;
+      escuta.forEach(function (h) { try { h.remove(); } catch (x) { /* já removido */ } });
+      cartoes[i].falar.disabled = false;
+      if (msg) { e.erro = msg; cartoes[i].ouvido.textContent = 'Erro: ' + msg; }
+      else if (!recebeu) { e.erro = 'sem-texto'; cartoes[i].ouvido.textContent = 'Terminou sem texto. Tente de novo.'; }
+      relatorio();
+    }
+    (async function () {
+      try {
+        var perm = await Nativo.requestPermissions();
+        e.permissao = JSON.stringify(perm);
+        escuta.push(await Nativo.addListener('partialResults', function (ev) {
+          var m = ev && ev.matches && ev.matches[0];
+          if (!m) return;
+          if (!recebeu) { recebeu = true; e.ms = Date.now() - inicio; }
+          e.ouvido = m;
+          cartoes[i].ouvido.textContent = m;
+          atualizarMedida(i);
+          relatorio();
+        }));
+        escuta.push(await Nativo.addListener('listeningState', function (ev) {
+          if (ev && ev.status === 'stopped') fim('');
+        }));
+        await Nativo.start({ language: 'pt-BR', maxResults: 1, partialResults: true, popup: false });
+        setTimeout(function () { if (!terminou) { try { Nativo.stop(); } catch (x) { /* já parou */ } setTimeout(function () { fim(''); }, 1500); } }, 20000);
+      } catch (x) {
+        fim((x && (x.message || x.code)) ? String(x.message || x.code) : 'nao-iniciou');
+      }
+    })();
+  }
+
   function escutar(i) {
+    if (Nativo && nativoOk) { escutarNativo(i); return; }
     if (!Reconhecedor) return;
     if (ativo) { try { ativo.abort(); } catch (x) { /* já parou */ } }
     var r = new Reconhecedor();
@@ -168,7 +229,7 @@
     r.maxAlternatives = 1;
     var inicio = Date.now(), recebeu = false;
     var e = estado[i];
-    e.erro = ''; e.ouvido = ''; e.ms = null; e.confianca = null;
+    e.erro = ''; e.ouvido = ''; e.ms = null; e.confianca = null; e.motor = 'navegador';
     cartoes[i].ouvido.textContent = 'Ouvindo… fale agora';
     cartoes[i].medida.textContent = '';
     cartoes[i].falar.disabled = true;
@@ -210,6 +271,7 @@
     linhas.push('Aparelho: ' + navigator.userAgent);
     linhas.push('Aberto como: ' + modo());
     linhas.push('Reconhecimento do navegador: ' + (Reconhecedor ? 'oferecido' : 'não oferecido'));
+    linhas.push('Motor nativo (app): ' + (Nativo ? (nativoOk ? 'disponível — ' + nativoInfo : 'indisponível — ' + nativoInfo) : 'não está no app'));
     linhas.push('Internet: ' + (navigator.onLine ? 'sim' : 'não'));
     linhas.push('');
     var acertos = 0, testadas = 0, tempos = [];
@@ -218,10 +280,11 @@
       if (e.nota) testadas++;
       if (e.nota === 'acertou') acertos++;
       if (e.ms != null) tempos.push(e.ms);
-      var l = (i + 1) + '. ' + nota;
+      var l = (i + 1) + '. ' + nota + (e.motor ? ' [' + e.motor + ']' : '');
       if (e.ms != null) l += ' · ' + (e.ms / 1000).toFixed(1).replace('.', ',') + ' s';
       if (e.confianca != null) l += ' · confiança ' + Math.round(e.confianca * 100) + '%';
       if (e.erro) l += ' · erro: ' + e.erro;
+      if (e.permissao) l += ' · permissão: ' + e.permissao;
       if (e.ouvido) l += ' · ouviu: "' + e.ouvido + '"';
       linhas.push(l);
     });
@@ -251,10 +314,32 @@
   te.addEventListener('click', function () { teclado.nota = 'errou'; marcar([tc, te], 'errou', relatorio); });
   document.getElementById('copiar').addEventListener('click', copiar);
 
-  mostrarAviso();
+  async function verificarNativo() {
+    if (!Nativo) return;
+    try {
+      var r = await Nativo.available();
+      nativoOk = !!(r && r.available);
+      nativoInfo = 'available=' + (r && r.available);
+      try {
+        var l = await Nativo.getSupportedLanguages();
+        var n = l && l.languages ? l.languages.length : 0;
+        nativoInfo += ', idiomas listados=' + n;
+      } catch (x) { /* lista não existe em Android 13+ */ }
+    } catch (x) {
+      nativoOk = false;
+      nativoInfo = 'erro: ' + ((x && x.message) || x);
+    }
+  }
+
   montarFrases();
+  mostrarAviso();
   relatorio();
-  document.documentElement.setAttribute('data-pronto', '1');
+  verificarNativo().then(function () {
+    mostrarAviso();
+    cartoes.forEach(function (c) { c.falar.disabled = !((Nativo && nativoOk) || Reconhecedor); });
+    relatorio();
+    document.documentElement.setAttribute('data-pronto', '1');
+  });
 })();
 </script>
 </body>
