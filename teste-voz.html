@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Teste de voz | Clarea</title>
+<style>
+  :root { color-scheme: light dark; --fundo: #fbfaf7; --texto: #1d2a2a; --suave: #5a6868; --linha: #d6dad6; --cartao: #ffffff; --marca: #1f6f6b; --ok: #1d7a4a; --erro: #a8402d; }
+  @media (prefers-color-scheme: dark) { :root { --fundo: #151b1b; --texto: #eef2f1; --suave: #a8b5b3; --linha: #34403f; --cartao: #1d2625; --marca: #6fc4bd; --ok: #6fd09a; --erro: #f0907f; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px 16px 48px; background: var(--fundo); color: var(--texto); font: 17px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 28px 0 8px; }
+  p { margin: 8px 0; }
+  .suave { color: var(--suave); font-size: 15px; }
+  .cartao { background: var(--cartao); border: 1px solid var(--linha); border-radius: 14px; padding: 14px; margin: 10px 0; }
+  .frase { font-size: 18px; font-weight: 600; }
+  .ouvido { min-height: 1.6em; margin: 8px 0; padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, var(--linha) 35%, transparent); }
+  .linha { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  button { min-height: 48px; padding: 8px 16px; border-radius: 12px; border: 1px solid var(--linha); background: var(--cartao); color: var(--texto); font: inherit; cursor: pointer; }
+  button.principal { background: var(--marca); color: #fff; border-color: var(--marca); font-weight: 600; }
+  @media (prefers-color-scheme: dark) { button.principal { color: #0d1514; } }
+  button[aria-pressed="true"].certo { background: var(--ok); color: #fff; border-color: var(--ok); }
+  button[aria-pressed="true"].errado { background: var(--erro); color: #fff; border-color: var(--erro); }
+  button:disabled { opacity: .5; cursor: default; }
+  textarea { width: 100%; min-height: 96px; padding: 10px; border-radius: 10px; border: 1px solid var(--linha); background: var(--cartao); color: var(--texto); font: inherit; }
+  #aviso { padding: 12px 14px; border-radius: 12px; border: 1px solid var(--linha); background: var(--cartao); }
+  #aviso.nao { border-color: var(--erro); }
+  #aviso.sim { border-color: var(--ok); }
+  .medida { font-size: 14px; color: var(--suave); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Teste de voz</h1>
+  <p class="suave">Página de teste do Clarea. Ela não guarda nada, não envia nada e não mexe nos dados do app. Serve para descobrir se o seu aparelho entende a sua fala em português.</p>
+
+  <div id="aviso" role="status">Verificando o aparelho…</div>
+
+  <h2>1. Reconhecimento de voz do navegador</h2>
+  <p class="suave">Toque em <strong>Falar</strong>, leia a frase em voz natural e veja o que apareceu. Marque <strong>Acertou</strong> se o texto ficou útil sem corrigir quase nada, ou <strong>Errou</strong>. Se o aparelho pedir permissão do microfone, aceite.</p>
+  <div id="frases"></div>
+
+  <h2>2. Ditado do teclado do celular</h2>
+  <p class="suave">Toque no campo, use o microfone do teclado do celular e dite a frase: “Marcar dentista na terça às quatorze horas e avisar o João”. Depois marque o resultado.</p>
+  <div class="cartao">
+    <textarea id="teclado" placeholder="Dite aqui pelo teclado" aria-label="Campo para ditar pelo teclado"></textarea>
+    <div class="linha">
+      <button id="tecladoCerto" class="certo" aria-pressed="false" type="button">Acertou</button>
+      <button id="tecladoErrado" class="errado" aria-pressed="false" type="button">Errou</button>
+    </div>
+  </div>
+
+  <h2>3. Resultado para me enviar</h2>
+  <p class="suave">Toque em <strong>Copiar resultado</strong> e cole na conversa. Faça isso em cada aparelho.</p>
+  <textarea id="relatorio" readonly aria-label="Resultado do teste"></textarea>
+  <div class="linha">
+    <button id="copiar" class="principal" type="button">Copiar resultado</button>
+    <span id="copiado" class="suave" role="status"></span>
+  </div>
+</main>
+
+<script>
+(function () {
+  'use strict';
+  var FRASES = [
+    'Ligar para o Marcos amanhã de manhã sobre o relatório',
+    'Cobrar a resposta do fornecedor até sexta-feira',
+    'Marcar dentista na terça às quatorze horas',
+    'Pedir orçamento da reforma para a Ana e para o João',
+    'Comprar leite, pão e café no mercado',
+    'Revisar o contrato antes da reunião das dez',
+    'Enviar a nota fiscal para o financeiro hoje',
+    'Estudar o capítulo três de redes na quinta',
+    'Renovar o seguro do carro no dia quinze de dezembro',
+    'Perguntar para a Camila se ela confirmou a viagem'
+  ];
+  var ERROS = {
+    'not-allowed': 'O microfone foi bloqueado. Libere o microfone para este site nas permissões do navegador.',
+    'service-not-allowed': 'Este aparelho ou navegador não permite reconhecimento de voz aqui.',
+    'no-speech': 'Não ouvi nada. Tente de novo, mais perto do microfone.',
+    'audio-capture': 'Não encontrei um microfone funcionando.',
+    'network': 'O reconhecimento precisou de internet e não conseguiu.',
+    'language-not-supported': 'O português não é aceito neste aparelho.',
+    'aborted': 'A escuta foi interrompida.'
+  };
+  var Reconhecedor = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  var estado = FRASES.map(function () { return { nota: null, ouvido: '', ms: null, confianca: null, erro: '' }; });
+  var teclado = { nota: null };
+  var ativo = null;
+
+  var aviso = document.getElementById('aviso');
+  var cartoes = [];
+
+  function modo() {
+    var standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+    return standalone ? 'app instalado na tela inicial' : 'navegador';
+  }
+
+  function mostrarAviso() {
+    if (Reconhecedor) {
+      aviso.className = 'sim';
+      aviso.textContent = 'Este navegador oferece reconhecimento de voz. Teste as frases abaixo para saber se funciona de verdade em português.';
+    } else {
+      aviso.className = 'nao';
+      aviso.textContent = 'Este navegador não oferece reconhecimento de voz próprio. Você ainda pode testar o ditado do teclado (item 2).';
+    }
+  }
+
+  function marcar(botoes, nota, onMarcar) {
+    botoes[0].setAttribute('aria-pressed', String(nota === 'acertou'));
+    botoes[1].setAttribute('aria-pressed', String(nota === 'errou'));
+    if (onMarcar) onMarcar();
+  }
+
+  function montarFrases() {
+    var raiz = document.getElementById('frases');
+    FRASES.forEach(function (texto, i) {
+      var c = document.createElement('div');
+      c.className = 'cartao';
+      var t = document.createElement('div');
+      t.className = 'frase';
+      t.textContent = (i + 1) + '. ' + texto;
+      var o = document.createElement('div');
+      o.className = 'ouvido';
+      o.setAttribute('aria-live', 'polite');
+      o.textContent = '—';
+      var m = document.createElement('div');
+      m.className = 'medida';
+      var linha = document.createElement('div');
+      linha.className = 'linha';
+      var falar = document.createElement('button');
+      falar.type = 'button';
+      falar.className = 'principal';
+      falar.textContent = 'Falar';
+      falar.disabled = !Reconhecedor;
+      var certo = document.createElement('button');
+      certo.type = 'button'; certo.className = 'certo'; certo.textContent = 'Acertou'; certo.setAttribute('aria-pressed', 'false');
+      var errado = document.createElement('button');
+      errado.type = 'button'; errado.className = 'errado'; errado.textContent = 'Errou'; errado.setAttribute('aria-pressed', 'false');
+      linha.appendChild(falar); linha.appendChild(certo); linha.appendChild(errado);
+      c.appendChild(t); c.appendChild(o); c.appendChild(m); c.appendChild(linha);
+      raiz.appendChild(c);
+      cartoes.push({ ouvido: o, medida: m, falar: falar });
+      falar.addEventListener('click', function () { escutar(i); });
+      certo.addEventListener('click', function () { estado[i].nota = 'acertou'; marcar([certo, errado], 'acertou', relatorio); });
+      errado.addEventListener('click', function () { estado[i].nota = 'errou'; marcar([certo, errado], 'errou', relatorio); });
+    });
+  }
+
+  function atualizarMedida(i) {
+    var e = estado[i], partes = [];
+    if (e.ms != null) partes.push('primeiro texto em ' + (e.ms / 1000).toFixed(1).replace('.', ',') + ' s');
+    if (e.confianca != null) partes.push('confiança ' + Math.round(e.confianca * 100) + '%');
+    cartoes[i].medida.textContent = partes.join(' · ');
+  }
+
+  function escutar(i) {
+    if (!Reconhecedor) return;
+    if (ativo) { try { ativo.abort(); } catch (x) { /* já parou */ } }
+    var r = new Reconhecedor();
+    ativo = r;
+    r.lang = 'pt-BR';
+    r.interimResults = true;
+    r.continuous = false;
+    r.maxAlternatives = 1;
+    var inicio = Date.now(), recebeu = false;
+    var e = estado[i];
+    e.erro = ''; e.ouvido = ''; e.ms = null; e.confianca = null;
+    cartoes[i].ouvido.textContent = 'Ouvindo… fale agora';
+    cartoes[i].medida.textContent = '';
+    cartoes[i].falar.disabled = true;
+    r.onresult = function (ev) {
+      var texto = '';
+      for (var k = ev.resultIndex; k < ev.results.length; k++) {
+        var alt = ev.results[k][0];
+        if (alt) { texto += alt.transcript; if (ev.results[k].isFinal && typeof alt.confidence === 'number') e.confianca = alt.confidence; }
+      }
+      if (!recebeu) { recebeu = true; e.ms = Date.now() - inicio; }
+      e.ouvido = texto;
+      cartoes[i].ouvido.textContent = texto || '—';
+      atualizarMedida(i);
+      relatorio();
+    };
+    r.onerror = function (ev) {
+      e.erro = ev && ev.error ? ev.error : 'erro';
+      cartoes[i].ouvido.textContent = ERROS[e.erro] || ('Erro: ' + e.erro);
+      relatorio();
+    };
+    r.onend = function () {
+      cartoes[i].falar.disabled = false;
+      if (ativo === r) ativo = null;
+      if (!recebeu && !e.erro) { e.erro = 'sem-texto'; cartoes[i].ouvido.textContent = 'Terminou sem texto. Tente de novo.'; }
+      relatorio();
+    };
+    try { r.start(); } catch (x) {
+      e.erro = 'nao-iniciou';
+      cartoes[i].ouvido.textContent = 'Não consegui iniciar a escuta.';
+      cartoes[i].falar.disabled = false;
+      relatorio();
+    }
+  }
+
+  function relatorio() {
+    var linhas = [];
+    linhas.push('Teste de voz Clarea');
+    linhas.push('Data: ' + new Date().toLocaleString('pt-BR'));
+    linhas.push('Aparelho: ' + navigator.userAgent);
+    linhas.push('Aberto como: ' + modo());
+    linhas.push('Reconhecimento do navegador: ' + (Reconhecedor ? 'oferecido' : 'não oferecido'));
+    linhas.push('Internet: ' + (navigator.onLine ? 'sim' : 'não'));
+    linhas.push('');
+    var acertos = 0, testadas = 0, tempos = [];
+    estado.forEach(function (e, i) {
+      var nota = e.nota || 'sem nota';
+      if (e.nota) testadas++;
+      if (e.nota === 'acertou') acertos++;
+      if (e.ms != null) tempos.push(e.ms);
+      var l = (i + 1) + '. ' + nota;
+      if (e.ms != null) l += ' · ' + (e.ms / 1000).toFixed(1).replace('.', ',') + ' s';
+      if (e.confianca != null) l += ' · confiança ' + Math.round(e.confianca * 100) + '%';
+      if (e.erro) l += ' · erro: ' + e.erro;
+      if (e.ouvido) l += ' · ouviu: "' + e.ouvido + '"';
+      linhas.push(l);
+    });
+    tempos.sort(function (a, b) { return a - b; });
+    var mediana = tempos.length ? tempos[Math.floor(tempos.length / 2)] : null;
+    linhas.push('');
+    linhas.push('Resumo: ' + acertos + ' acertos em ' + testadas + ' frases avaliadas (de ' + FRASES.length + ')');
+    if (mediana != null) linhas.push('Tempo mediano até o primeiro texto: ' + (mediana / 1000).toFixed(1).replace('.', ',') + ' s');
+    linhas.push('Ditado do teclado: ' + (teclado.nota || 'sem nota'));
+    document.getElementById('relatorio').value = linhas.join('\n');
+  }
+
+  function copiar() {
+    var area = document.getElementById('relatorio');
+    var msg = document.getElementById('copiado');
+    function ok() { msg.textContent = 'Copiado.'; }
+    function falhou() { area.focus(); area.select(); msg.textContent = 'Selecionei o texto: copie manualmente.'; }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(area.value).then(ok, falhou);
+    } else {
+      falhou();
+    }
+  }
+
+  var tc = document.getElementById('tecladoCerto'), te = document.getElementById('tecladoErrado');
+  tc.addEventListener('click', function () { teclado.nota = 'acertou'; marcar([tc, te], 'acertou', relatorio); });
+  te.addEventListener('click', function () { teclado.nota = 'errou'; marcar([tc, te], 'errou', relatorio); });
+  document.getElementById('copiar').addEventListener('click', copiar);
+
+  mostrarAviso();
+  montarFrases();
+  relatorio();
+  document.documentElement.setAttribute('data-pronto', '1');
+})();
+</script>
+</body>
+</html>

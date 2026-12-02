@@ -1,4 +1,4 @@
-# Clarea · versão 1.0.21
+# Clarea · versão 1.0.22
 
 > Escreva como pensa. O Clarea organiza no fim do dia.
 
@@ -54,6 +54,11 @@ feat: MVP do Clarea como app instalável (Anotar, Clarear o dia, Hoje)
 1. Altere os arquivos.
 2. Aumente a versão nos **três** lugares, sempre com o mesmo número: `VERSAO` no `index.html`, `version` no `package.json` e `VERSAO` no `sw.js` (como `clarea-1.0.21`). Um teste automático avisa se algum ficar diferente.
 3. Envie para o GitHub. Quem já tem o app instalado recebe a versão nova ao abrir o app (às vezes é preciso fechar e abrir de novo).
+
+## O que mudou na 1.0.22
+
+- **Página de teste de voz** (`teste-voz.html`): serve para testar, em cada aparelho, se o reconhecimento de voz em português funciona. Não guarda nem envia nada.
+- O app agora só guarda a própria página inicial para uso offline; outras páginas do site não substituem mais a cópia do app.
 
 ## O que mudou na 1.0.21
 
